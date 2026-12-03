@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # ------------------------------------------------------------------------------------------
 # OpenBridge: a Linux implementation of Elektron Overbridge (VST3 first, Digitone II first).
 # ------------------------------------------------------------------------------------------
-project(OpenBridge VERSION 0.1.7 LANGUAGES C CXX)
+project(OpenBridge VERSION 0.1.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,6 +71,10 @@ juce_add_plugin(OpenBridgeDigitone2
     VST3_CATEGORIES Instrument Synth
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+# Embedded font of the editor (Share Tech Mono, SIL Open Font License: resources/fonts/OFL.txt)
+juce_add_binary_data(ob_resources NAMESPACE ObResources SOURCES resources/fonts/ShareTechMono-Regular.ttf)
+set_target_properties(ob_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 target_sources(OpenBridgeDigitone2 PRIVATE
     src/plugin/PluginProcessor.cpp
     src/plugin/PluginEditor.cpp
@@ -94,6 +98,7 @@ target_compile_definitions(OpenBridgeDigitone2 PUBLIC
 target_link_libraries(OpenBridgeDigitone2
     PRIVATE
         ob_core
+        ob_resources
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_extra
@@ -118,6 +123,6 @@ target_sources(obsnapshot PRIVATE
 target_include_directories(obsnapshot PRIVATE src)
 target_compile_definitions(obsnapshot PRIVATE JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=1 JUCE_JACK=0
     JucePlugin_Build_Standalone=0 JucePlugin_Name="OpenBridge Digitone II")
-target_link_libraries(obsnapshot PRIVATE ob_core juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+target_link_libraries(obsnapshot PRIVATE ob_core ob_resources juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
     juce::juce_recommended_config_flags)
 endif()

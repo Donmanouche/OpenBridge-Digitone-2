@@ -110,7 +110,11 @@ public:
     }
     // Set while the editor changes a parameter, so the change is sent even in the sync window.
     std::atomic<bool> editorGesture{false};
-    float uiZoom = 1.0f; // 100 %
+    float uiZoom = globalZoom(); // 100 % = 1
+    // Editor zoom also kept in the user's preferences (~/.config/OpenBridge/OpenBridge.settings): a new
+    // instance or a project saved without it opens at the last zoom used.
+    static float globalZoom();
+    static void setGlobalZoom(float z);
     int uiPage = 1;  // 0 kit, 1..16 tracks, 17 send fx, 18 mixer
     int uiLfo = 0;
     int uiSetupTab = 0;

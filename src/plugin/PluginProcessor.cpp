@@ -389,6 +389,28 @@ void OpenBridgeProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
 }
 
+namespace {
+juce::PropertiesFile& preferences()
+{
+    static juce::PropertiesFile file(
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".config/OpenBridge/OpenBridge.settings"),
+        juce::PropertiesFile::Options());
+    return file;
+}
+} // namespace
+
+float OpenBridgeProcessor::globalZoom()
+{
+    const auto z = (float)preferences().getDoubleValue("uiZoom", 1.0);
+    return z >= 0.5f && z <= 2.0f ? z : 1.0f;
+}
+
+void OpenBridgeProcessor::setGlobalZoom(float z)
+{
+    preferences().setValue("uiZoom", (double)z);
+    preferences().saveIfNeeded();
+}
+
 juce::AudioProcessorEditor* OpenBridgeProcessor::createEditor() { return new OpenBridgeEditor(*this); }
 
 void OpenBridgeProcessor::getStateInformation(juce::MemoryBlock& destData)
@@ -426,7 +448,7 @@ void OpenBridgeProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     auto s = juce::ValueTree::readFromData(data, (size_t)sizeInBytes);
     if (!s.isValid()) return;
-    uiZoom = (float)s.getProperty("uiZoom", 1.0f);
+    uiZoom = (float)s.getProperty("uiZoom", globalZoom());
     uiPage = (int)s.getProperty("page", 1);
     uiPresetBrowser = (bool)s.getProperty("presetBrowser", false);
     uiKeyboard = (bool)s.getProperty("keyboard", false);

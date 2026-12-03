@@ -2,6 +2,8 @@
 
 #include "Diagrams.h"
 
+#include <BinaryData.h>
+
 #include <cmath>
 #include <map>
 
@@ -10,10 +12,31 @@ namespace obui {
 
 using C = juce::Colour;
 
+juce::Typeface::Ptr uiTypeface()
+{
+    static juce::Typeface::Ptr t =
+        juce::Typeface::createSystemTypefaceFor(ObResources::ShareTechMonoRegular_ttf, (size_t)ObResources::ShareTechMonoRegular_ttfSize);
+    return t;
+}
+
 juce::Font uiFont(float size, bool bold)
 {
-    return juce::Font(juce::Font::getDefaultSansSerifFontName(), size, bold ? juce::Font::bold : juce::Font::plain);
+    // Share Tech Mono has a single weight; "bold" text is set slightly larger instead. Its glyphs are
+    // smaller than the former sans serif at the same height: 0.94 keeps the widths of the layout.
+    juce::Font f(uiTypeface());
+    return f.withHeight(size * (bold ? 0.98f : 0.94f));
 }
+
+void fitText(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification just)
+{
+    // the current font, made smaller when the text is wider than its area (never wider than the box)
+    auto f = g.getCurrentFont();
+    const float w = f.getStringWidthFloat(text), avail = area.getWidth() - 2.0f;
+    if (w > avail && w > 0.0f && avail > 0.0f) g.setFont(f.withHeight(f.getHeight() * std::max(0.55f, avail / w)));
+    g.drawText(text, area, just, false);
+    g.setFont(f);
+}
+
 
 namespace {
 constexpr float kLabel = 15.0f; // parameter labels
@@ -46,6 +69,22 @@ ParamControl::ParamControl(OpenBridgeProcessor& p, int param, int track) : proc_
     const auto& d = def();
     setTooltip(juce::String(d.sectionName) + " " + d.name + (d.cc >= 0 ? "  (CC " + juce::String(d.cc) + ")" : ""));
     refresh();
+}
+
+float ParamControl::labelSpan() const
+{
+    float span = (float)getWidth();
+    auto* parent = getParentComponent();
+    if (parent == nullptr) return span;
+    const auto me = getBoundsInParent();
+    for (auto* c : parent->getChildren()) {
+        if (c == this || !c->isVisible() || dynamic_cast<const ParamControl*>(c) == nullptr) continue;
+        const auto o = c->getBoundsInParent();
+        if (o.getBottom() <= me.getY() + 4 || o.getY() >= me.getBottom() - 4) continue; // not on the same row
+        const float d = std::abs((float)(o.getCentreX() - me.getCentreX()));
+        if (d > 1.0f) span = std::min(span, d - 6.0f);
+    }
+    return std::max(span, 20.0f);
 }
 
 const ob::ParamDef& ParamControl::def() const { return ob::digitone2Params()[(size_t)param_]; }
@@ -169,7 +208,7 @@ void ValueBox::paint(juce::Graphics& g)
         g.drawLine(f.getX(), f.getBottom(), f.getRight(), f.getBottom(), 1.6f);
         g.setColour(textColour());
         g.setFont(uiFont(kLabel));
-        g.drawText(labelText(), f.withHeight(22).translated(0, -2), juce::Justification::centred);
+        fitText(g, labelText(), labelArea(f.withHeight(22).translated(0, -2)), juce::Justification::centred);
         g.setColour(accent());
         g.setFont(uiFont(kValue + 1.0f));
         g.drawText(shownText(), f.withTrimmedTop(18).withHeight(32), juce::Justification::centred);
@@ -181,7 +220,7 @@ void ValueBox::paint(juce::Graphics& g)
     if (showLabel) {
         g.setColour(textColour());
         g.setFont(uiFont(kLabel));
-        g.drawFittedText(labelText(), r.removeFromTop(22).toNearestInt(), juce::Justification::centred, 1, 0.75f);
+        fitText(g, labelText(), labelArea(r.removeFromTop(22)), juce::Justification::centred);
     }
     const float w = juce::jlimit(30.0f, r.getWidth() - 4.0f, (float)uiFont(kValue).getStringWidth(valueText()) + 18.0f);
     auto box = r.removeFromTop(24).withSizeKeepingCentre(std::max(w, 34.0f), 22);
@@ -199,7 +238,7 @@ void Knob::paint(juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    if (label != "-") g.drawText(labelText(), r.removeFromTop(24), juce::Justification::centred);
+    if (label != "-") fitText(g, labelText(), labelArea(r.removeFromTop(24)), juce::Justification::centred);
     auto valueArea = r.removeFromBottom(22);
     const float d = std::min(std::min(r.getWidth(), r.getHeight()) - 4.0f, 60.0f);
     auto c = r.withSizeKeepingCentre(d, d);
@@ -218,7 +257,7 @@ void Knob::paint(juce::Graphics& g)
     g.fillEllipse(dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    g.drawText(valueText(), valueArea, juce::Justification::centred);
+    fitText(g, valueText(), labelArea(valueArea), juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------ Toggle
@@ -231,11 +270,11 @@ void Toggle::paint(juce::Graphics& g)
     case Style::Letter: {
         // mixer channel button ("M", "S"): square, filled when on
         auto b = r.reduced(1.0f);
-        g.setColour(on ? C(onColour) : C(0xff3a3a3a));
+        g.setColour(on ? C(onColour) : C(Palette::track));
         g.fillRect(b);
-        g.setColour(on ? C(0xff1e1e1e) : C(Palette::text));
+        g.setColour(on ? C(Palette::background) : C(Palette::text));
         g.setFont(uiFont(std::min(16.0f, b.getHeight() * 0.9f)));
-        g.drawText(labelText(), b, juce::Justification::centred);
+        fitText(g, labelText(), b, juce::Justification::centred);
         return;
     }
     case Style::Inf:
@@ -244,7 +283,7 @@ void Toggle::paint(juce::Graphics& g)
         auto sw = r.withSizeKeepingCentre(26.0f, 12.0f);
         auto left = sw.removeFromLeft(13.0f), right = sw;
         const C dim = C(tint->accent).withMultipliedAlpha(0.35f * alpha());
-        g.setColour(on ? dim : C(0xffb4b4b4).withMultipliedAlpha(alpha()));
+        g.setColour(on ? dim : C(0xff5a6380).withMultipliedAlpha(alpha()));
         g.fillRect(left);
         g.setColour(on ? accent() : dim);
         g.fillRect(right);
@@ -269,7 +308,7 @@ void Toggle::paint(juce::Graphics& g)
         g.fillEllipse(dot);
         g.setColour(textColour().withMultipliedAlpha(on ? 1.0f : 0.6f));
         g.setFont(uiFont(14.0f));
-        g.drawText(labelText(), r.withTrimmedLeft(4), juce::Justification::centredLeft);
+        fitText(g, labelText(), r.withTrimmedLeft(4), juce::Justification::centredLeft);
     }
     }
 }
@@ -295,7 +334,7 @@ void SendIcon::paint(juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    g.drawText(labelText(), r.removeFromTop(24), juce::Justification::centred);
+    fitText(g, labelText(), labelArea(r.removeFromTop(24)), juce::Justification::centred);
     g.drawText(juce::String(raw_ >> 8), r.removeFromBottom(22), juce::Justification::centred); // prints 0, not OFF
     auto c = r.withSizeKeepingCentre(46, 46);
     const float n = norm();
@@ -368,15 +407,15 @@ void Fader::paint(juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    if (label != "-") g.drawText(labelText(), r.removeFromTop(24), juce::Justification::centred);
-    if (showValue) g.drawText(valueText(), r.removeFromBottom(22), juce::Justification::centred);
+    if (label != "-") fitText(g, labelText(), labelArea(r.removeFromTop(24)), juce::Justification::centred);
+    if (showValue) fitText(g, valueText(), labelArea(r.removeFromBottom(22)), juce::Justification::centred);
     auto track = r.withSizeKeepingCentre(11, r.getHeight() - (showValue ? 10.0f : 2.0f));
     g.setColour(accent().withMultipliedAlpha(0.3f));
     g.fillRect(track);
     auto fill = track.withTop(track.getBottom() - track.getHeight() * norm());
     g.setColour(accent());
     g.fillRect(fill);
-    g.setColour(C(0xfff0f0f0));
+    g.setColour(C(Palette::text));
     g.fillRect(track.getX(), fill.getY() - 2.0f, track.getWidth(), 4.0f);
 }
 
@@ -396,7 +435,7 @@ void Bar::paint(juce::Graphics& g)
         auto valueArea = r.removeFromBottom(36);
         g.setColour(textColour());
         g.setFont(uiFont(kLabel));
-        g.drawText(labelText(), r.removeFromBottom(26), juce::Justification::centred);
+        fitText(g, labelText(), labelArea(r.removeFromBottom(26)), juce::Justification::centred);
         auto col = r.withSizeKeepingCentre(10, r.getHeight() - 8);
         g.setColour(accent().withMultipliedAlpha(0.35f));
         g.fillRect(col);
@@ -407,36 +446,36 @@ void Bar::paint(juce::Graphics& g)
         brackets(g, box);
         g.setColour(accent());
         g.setFont(uiFont(kValue));
-        g.drawText(valueText(), box, juce::Justification::centred);
+        fitText(g, valueText(), box, juce::Justification::centred);
         positionLine(g, {box.getX() + 4, box.getBottom() + 4, box.getWidth() - 8, 2}, n, accent());
         return;
     }
     if (compact) {
         // mixer pan: thin bar with a marker
         auto bar = r.withSizeKeepingCentre(r.getWidth() - 4, 6);
-        g.setColour(C(0xff3a3a3a));
+        g.setColour(C(Palette::track));
         g.fillRect(bar);
-        g.setColour(C(0xffdf575e).withMultipliedAlpha(0.8f));
+        g.setColour(C(Palette::mute).withMultipliedAlpha(0.8f));
         g.fillRect(bar.getX(), bar.getY() - 2, bar.getWidth(), 1.5f);
-        g.setColour(C(0xfff0f0f0).withMultipliedAlpha(alpha()));
+        g.setColour(C(Palette::text).withMultipliedAlpha(alpha()));
         g.fillRect(bar.getX() + bar.getWidth() * n - 2, bar.getY() - 1, 4.0f, bar.getHeight() + 2);
         return;
     }
     if (valueRight) {
         // setup page: "[====      ]  2"
         auto bar = r.withWidth(r.getWidth() - 50).withSizeKeepingCentre(r.getWidth() - 50, 12);
-        g.setColour(C(0xff3a3a3a));
+        g.setColour(C(Palette::track));
         g.fillRect(bar);
-        g.setColour(C(0xfff0f0f0).withMultipliedAlpha(alpha()));
+        g.setColour(C(Palette::text).withMultipliedAlpha(alpha()));
         g.fillRect(bar.withWidth(std::max(6.0f, bar.getWidth() * n)));
         g.setColour(textColour());
         g.setFont(uiFont(kValue));
-        g.drawText(valueText(), r.removeFromRight(40), juce::Justification::centredLeft);
+        fitText(g, valueText(), r.removeFromRight(40), juce::Justification::centredLeft);
         return;
     }
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    g.drawText(labelText(), r.removeFromTop(24), juce::Justification::centred);
+    fitText(g, labelText(), labelArea(r.removeFromTop(24)), juce::Justification::centred);
     auto bar = r.removeFromTop(14).reduced(4, 1);
     g.setColour(accent().withMultipliedAlpha(0.35f));
     g.fillRect(bar);
@@ -448,7 +487,7 @@ void Bar::paint(juce::Graphics& g)
     brackets(g, box);
     g.setColour(accent());
     g.setFont(uiFont(kValue));
-    g.drawText(valueText(), box, juce::Justification::centred);
+    fitText(g, valueText(), box, juce::Justification::centred);
     positionLine(g, {box.getX() + 4, box.getBottom() + 4, box.getWidth() - 8, 2}, n, accent());
 }
 
@@ -514,12 +553,12 @@ void Choice::paint(juce::Graphics& g)
     if (n <= 0) return;
     for (int i = 0; i < n; ++i) {
         const int opt = (i < (int)order.size() ? order[(size_t)i] : i) + firstInRow;
-        g.setColour(opt == sel ? C(0xfff7f7f7).withMultipliedAlpha(alpha()) : C(tint->title).withMultipliedAlpha(0.45f * alpha()));
+        g.setColour(opt == sel ? C(Palette::text).withMultipliedAlpha(alpha()) : C(tint->title).withMultipliedAlpha(0.45f * alpha()));
         const auto cell = cellBounds(i, n, r);
         if (waveIcons) waveGlyph(g, opt, cell.withSizeKeepingCentre(std::min(cell.getWidth() - 8.0f, 22.0f), 16.0f));
         else {
             g.setFont(uiFont(kLabel, opt == sel && options.size() <= 8 && !bigValue && options[0] == "1"));
-            g.drawText(options[opt], cell, columns > 0 ? juce::Justification::centredLeft : juce::Justification::centred);
+            fitText(g, options[opt], cell, columns > 0 ? juce::Justification::centredLeft : juce::Justification::centred);
         }
     }
 }
@@ -600,7 +639,7 @@ void ChoiceBox::paint(juce::Graphics& g)
     refreshSelection();
     g.setColour(textColour());
     g.setFont(uiFont(kLabel));
-    g.drawText(labelText(), getLocalBounds().removeFromTop(26), juce::Justification::centred);
+    fitText(g, labelText(), labelArea(getLocalBounds().removeFromTop(26).toFloat()), juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------ Graph
@@ -678,6 +717,7 @@ void Graph::paint(juce::Graphics& g)
         g.setColour(C(tint->group));
         g.fillRect(getLocalBounds());
     }
+
     auto r = getLocalBounds().toFloat().reduced(10, 12);
     const C colour = C(tint->accent);
     const C dimLine = colour.withMultipliedAlpha(0.45f);
@@ -815,7 +855,7 @@ void Graph::paint(juce::Graphics& g)
         const char* wk[] = {"Sound_Lfo1Waveform", "Sound_Lfo2Waveform", "Sound_Lfo3Waveform"};
         const int wave = juce::jlimit(0, 6, raw(wk[juce::jlimit(0, 2, index_)]) >> 8);
         auto area = r.reduced(4, 6);
-        g.setColour(C(0xff6c686d));
+        g.setColour(C(tint->accent).withMultipliedAlpha(0.75f));
         // one period of the waveform, from the start phase
         const char* sk[] = {"Sound_Lfo1Start", "Sound_Lfo2Start", "Sound_Lfo3Start"};
         const float phase0 = value(sk[juce::jlimit(0, 2, index_)]);
@@ -867,7 +907,7 @@ void Graph::paint(juce::Graphics& g)
         g.setColour(dimLine);
         g.drawLine(r.getX(), r.getY() + 4, r.getRight(), r.getY() + 4, 2.0f);
         g.drawLine(r.getX(), r.getBottom() - 4, r.getRight(), r.getBottom() - 4, 2.0f);
-        g.setColour(C(0xffa9b9b6));
+        g.setColour(C(tint->title));
         g.setFont(uiFont(18.0f));
         g.drawText((raw(keys_[0].c_str()) >> 8) ? "Harm." : "Prim.", r, juce::Justification::centred);
         return;
@@ -999,11 +1039,16 @@ void Graph::paint(juce::Graphics& g)
         return;
     }
     case Kind::AnimIcon: {
-        // swarm animation: zig-zag
+        // swarm animation: a zig-zag down the diagonal, more and wider steps as the animation rises
+        const float v = keys_.empty() ? 0.0f : value(keys_[0].c_str());
+        const int steps = 1 + (int)std::lround(v * 5.0f);
+        const float amp = r.getHeight() * (0.05f + 0.2f * v);
         path.startNewSubPath(r.getX(), r.getY() + r.getHeight() * 0.1f);
-        path.lineTo(r.getX() + r.getWidth() * 0.45f, r.getY() + r.getHeight() * 0.55f);
-        path.lineTo(r.getX() + r.getWidth() * 0.55f, r.getY() + r.getHeight() * 0.4f);
-        path.lineTo(r.getRight(), r.getBottom());
+        for (int i = 1; i <= 2 * steps; ++i) {
+            const float t = (float)i / (float)(2 * steps);
+            const float off = i == 2 * steps ? 0.0f : (i % 2 ? amp : -amp);
+            path.lineTo(r.getX() + r.getWidth() * t, r.getY() + r.getHeight() * (0.1f + 0.9f * t) + off);
+        }
         g.setColour(dimLine);
         g.strokePath(path, juce::PathStrokeType(2.0f));
         return;
@@ -1023,7 +1068,7 @@ void Graph::paint(juce::Graphics& g)
     }
     case Kind::SectionBar: {
         // FM Drum's section headings ("Body", "Noise & Transient", "Mix")
-        g.setColour(C(0xff444e4d));
+        g.setColour(C(0xff1c2340));
         g.fillRect(getLocalBounds());
         g.setColour(C(tint->title));
         g.setFont(uiFont(15.5f));
@@ -1061,9 +1106,9 @@ void Graph::paint(juce::Graphics& g)
     case Kind::Ruler: {
         // tune "ruler": box with tick marks and the coarse value
         auto b = getLocalBounds().toFloat();
-        g.setColour(C(0xff44504e));
+        g.setColour(C(0xff161c31));
         g.fillRect(b);
-        g.setColour(C(0xff97b7b2).withAlpha(0.5f));
+        g.setColour(C(tint->accent).withAlpha(0.45f));
         for (int i = 0; i <= 16; ++i) {
             const float x = b.getX() + b.getWidth() * (float)i / 16.0f, h = i % 4 == 0 ? 6.0f : 3.0f;
             g.drawLine(x, b.getY() + 2, x, b.getY() + 2 + h, 1.0f);
@@ -1071,7 +1116,7 @@ void Graph::paint(juce::Graphics& g)
         }
         g.drawLine(b.getCentreX(), b.getY(), b.getCentreX(), b.getBottom(), 1.0f);
         const int v = (raw(keys_[0].c_str()) - 0x4000) / 256;
-        g.setColour(C(0xffa9b9b6));
+        g.setColour(C(tint->title));
         g.setFont(uiFont(19.0f));
         g.drawText(juce::String(v), b, juce::Justification::centred);
         return;
@@ -1089,19 +1134,40 @@ void Graph::paint(juce::Graphics& g)
         return;
     }
     case Kind::FeedbackIcon: {
-        const auto c = r.getCentre();
-        g.setColour(dimLine);
-        for (float s : {13.0f, 7.0f}) {
+        // nested diamonds: one more ring for each step of feedback (1 .. 5), the outer one brighter
+        const float v = keys_.empty() ? 0.0f : value(keys_[0].c_str());
+        const auto full = getLocalBounds().toFloat().reduced(2.0f);
+        const auto c = full.getCentre();
+        const float outer = std::min(full.getWidth(), full.getHeight()) * 0.5f;
+        const int rings = 1 + (int)std::lround(v * 4.0f);
+        for (int i = 0; i < rings; ++i) {
+            const float s = outer * (float)(i + 1) / 5.0f;
             juce::Path p;
             p.addQuadrilateral(c.x - s, c.y, c.x, c.y - s, c.x + s, c.y, c.x, c.y + s);
+            g.setColour(i == rings - 1 ? colour.withMultipliedAlpha(0.8f) : dimLine);
             g.strokePath(p, juce::PathStrokeType(1.8f));
         }
         return;
     }
     case Kind::FoldIcon: {
+        // one sine period through a wavefolder: the more fold, the more often the wave is folded
+        // back into the frame (gain 1 .. 5)
         const float v = keys_.empty() ? 0.0f : value(keys_[0].c_str());
-        path.startNewSubPath(r.getX(), r.getBottom());
-        path.quadraticTo(r.getCentreX(), r.getY() - r.getHeight() * (0.6f + v), r.getRight(), r.getBottom());
+        const float gain = 1.0f + 4.0f * v;
+        r = getLocalBounds().toFloat().reduced(4.0f, 3.0f);
+        auto fold = [](float x) { // triangle fold into -1 .. 1
+            x = std::fmod(x + 1.0f, 4.0f);
+            if (x < 0) x += 4.0f;
+            return x < 2.0f ? x - 1.0f : 3.0f - x;
+        };
+        const int n = 96;
+        for (int i = 0; i <= n; ++i) {
+            const float t = (float)i / (float)n;
+            const float y = fold(gain * std::sin(t * juce::MathConstants<float>::twoPi));
+            const juce::Point<float> p(r.getX() + r.getWidth() * t, r.getCentreY() - y * r.getHeight() * 0.5f);
+            if (i == 0) path.startNewSubPath(p);
+            else path.lineTo(p);
+        }
         g.setColour(dimLine);
         g.strokePath(path, juce::PathStrokeType(2.0f));
         return;
@@ -1304,16 +1370,16 @@ void LevelMeter::paint(juce::Graphics& g)
     const float zero = 1.0f - meterPos(1.0f); // 0 dB line
     for (int c = 0; c < 2; ++c) {
         auto bar = juce::Rectangle<float>(r.getX() + c * (w + 2.0f), r.getY(), w, r.getHeight());
-        g.setColour(C(0xff2a2a2a));
+        g.setColour(C(Palette::track));
         g.fillRect(bar);
         const float top = bar.getBottom() - bar.getHeight() * level_[c];
-        juce::ColourGradient grad(C(0xff7ccf9a), bar.getX(), bar.getBottom(), C(0xffe05a4f), bar.getX(), bar.getY(), false);
-        grad.addColour(0.75, C(0xff7ccf9a));
-        grad.addColour(0.9, C(0xffe6c35a));
+        juce::ColourGradient grad(C(Palette::meterGreen), bar.getX(), bar.getBottom(), C(0xffe0606a), bar.getX(), bar.getY(), false);
+        grad.addColour(0.75, C(Palette::meterGreen));
+        grad.addColour(0.9, C(Palette::ampTint));
         g.setGradientFill(grad);
         g.fillRect(bar.withTop(top));
         if (hold_[c] > 0.0f) {
-            g.setColour(hold_[c] > 1.0f - zero ? C(0xffe05a4f) : C(0xffd8d8d8));
+            g.setColour(hold_[c] > 1.0f - zero ? C(0xffe0606a) : C(Palette::text));
             g.fillRect(bar.getX(), bar.getBottom() - bar.getHeight() * hold_[c], bar.getWidth(), 2.0f);
         }
     }
@@ -1330,8 +1396,8 @@ void Group::paint(juce::Graphics& g)
     g.setColour(C(tint_->title));
     const int n = 1 + extraTitles.size();
     const int w = getWidth() / n;
-    if (title_.isNotEmpty()) g.drawText(title_, 0, 8, w, 22, juce::Justification::centred);
-    for (int i = 0; i < extraTitles.size(); ++i) g.drawText(extraTitles[i], (i + 1) * w, 8, w, 22, juce::Justification::centred);
+    if (title_.isNotEmpty()) fitText(g, title_, juce::Rectangle<float>(0.0f, 8.0f, (float)w, 22.0f), juce::Justification::centred);
+    for (int i = 0; i < extraTitles.size(); ++i) fitText(g, extraTitles[i], juce::Rectangle<float>((float)((i + 1) * w), 8.0f, (float)w, 22.0f), juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------ Panel
@@ -1347,7 +1413,7 @@ void Panel::paint(juce::Graphics& g)
     g.drawRect(r.reduced(0.5f), 1.6f);
     g.setColour(C(Palette::panelTitle));
     g.setFont(uiFont(16.0f));
-    g.drawText(title_, head.withTrimmedLeft(12), juce::Justification::centredLeft);
+    fitText(g, title_, head.withTrimmedLeft(12), juce::Justification::centredLeft);
     if (rightText.isNotEmpty()) {
         g.setColour(C(Palette::text));
         g.setFont(uiFont(15.5f, true));

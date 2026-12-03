@@ -119,11 +119,11 @@ public:
         const int v = get_();
         const bool known = v > -1000;
         auto bar = r.withWidth(r.getWidth() - 56).withSizeKeepingCentre(r.getWidth() - 56, 12);
-        g.setColour(juce::Colour(0xff3a3a3a));
+        g.setColour(juce::Colour(Palette::track));
         g.fillRect(bar);
         if (known) {
             const float n = juce::jlimit(0.0f, 1.0f, (float)(v - lo_) / (float)(hi_ - lo_));
-            g.setColour(juce::Colour(0xfff0f0f0));
+            g.setColour(juce::Colour(Palette::text));
             g.fillRect(bar.withWidth(std::max(8.0f, bar.getWidth() * n)));
         }
         g.setColour(juce::Colour(Palette::text));
@@ -309,10 +309,10 @@ public:
         for (int t = 0; t < 16; ++t) {
             auto r = cell(t);
             const bool self = t == track_, on = mask > -1000 && ((mask >> t) & 1);
-            g.setColour(juce::Colour(on || self ? 0xff285765 : 0xff2a2a2a));
+            g.setColour(juce::Colour(on || self ? 0xff1d3d55 : Palette::track));
             g.fillRect(r);
             if (self) {
-                g.setColour(juce::Colour(0xffeb9f6a));
+                g.setColour(juce::Colour(Palette::ampTint));
                 g.drawRect(r, 2);
             }
             g.setColour(juce::Colour(on || self ? Palette::text : Palette::textDim));
@@ -816,7 +816,7 @@ void TrackPage::buildFmDrum(juce::Component& panel)
     gph(Graph::Kind::Waveform, {"Sound_DrumWave2"}, 118, 238, 193, 280);
     val("Sound_DrumWave1", "C Wave", 57, 297);
     val("Sound_DrumWave2", "A B Wave", 150, 297);
-    gph(Graph::Kind::FeedbackIcon, {}, 40, 355, 90, 395);
+    gph(Graph::Kind::FeedbackIcon, {"Sound_DrumFeedback"}, 40, 355, 90, 395);
     gph(Graph::Kind::FoldIcon, {"Sound_DrumFold"}, 115, 360, 190, 390);
     val("Sound_DrumFeedback", "Feedback", 57, 412);
     val("Sound_DrumFold", "Wavefold", 150, 412);
@@ -1385,7 +1385,7 @@ public:
     {
         auto r = getLocalBounds().toFloat();
         if (boxed_) {
-            g.setColour(juce::Colour(0xff2f2f2f));
+            g.setColour(juce::Colour(Palette::boxFill));
             g.fillRect(r);
             g.setColour(juce::Colour(Palette::outline).withAlpha(0.6f));
             g.drawRect(r, 1.0f);
@@ -1415,7 +1415,7 @@ public:
     {
         auto r = getLocalBounds().toFloat();
         const bool on = mask_ >= 0 && ((mask_ >> bit_) & 1);
-        g.setColour(juce::Colour(on ? 0xff6f6a75 : 0xff2f2f2f).brighter(isMouseOver() && enabled_ ? 0.1f : 0.0f));
+        g.setColour(juce::Colour(on ? 0xff3a3d78 : Palette::boxFill).brighter(isMouseOver() && enabled_ ? 0.1f : 0.0f));
         g.fillRect(r);
         g.setColour(juce::Colour(on ? Palette::text : Palette::textDim).withMultipliedAlpha(enabled_ ? 1.0f : 0.4f));
         g.setFont(uiFont(13.0f, true));
@@ -1467,7 +1467,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(isMouseOver() ? 0xff3a3a3a : 0xff2f2f2f));
+        g.setColour(juce::Colour(isMouseOver() ? Palette::track : Palette::boxFill));
         g.fillRect(r);
         g.setColour(juce::Colour(Palette::text));
         g.setFont(uiFont(13.0f, true));
@@ -1591,9 +1591,9 @@ void MixerPage::resized()
                 p.lineTo(r.getX(), r.getBottom());
                 p.lineTo(r.getX() + 6, r.getCentreY());
                 p.closeSubPath();
-                g.setColour(juce::Colour(0xff9a8f9c));
+                g.setColour(juce::Colour(Tints::fx.accent).withAlpha(0.7f));
                 g.fillPath(p);
-                g.setColour(juce::Colour(0xfff0f0f0));
+                g.setColour(juce::Colour(Palette::background));
                 g.setFont(uiFont(14.0f));
                 g.drawText("COMPRESSOR", r, juce::Justification::centred);
             }
@@ -1635,7 +1635,7 @@ void MixerPage::resized()
         audioToBox(pnl, output, rect(x0 + 2, 418, x0 + 40, 434));
         if (trackButtons) {
             if (auto* sB = static_cast<Toggle*>(make(pnl, paramIndex("Settings_TrackSolo"), track, in(pnl, rect(x0 + 2, 437, x0 + 40, 452)), Letter, "Solo")))
-                sB->onColour = 0xfffafafa;
+                sB->onColour = Palette::accent;
             // Two mutes: the track mute (global, whatever pattern plays) and the pattern
             // mute (saved in the pattern). Labelled M / P here so they can be told apart.
             if (auto* c = static_cast<Toggle*>(make(pnl, paramIndex("Settings_TrackMute"), track, in(pnl, rect(x0 + 2, 455, x0 + 20, 470)), Letter, "M")))

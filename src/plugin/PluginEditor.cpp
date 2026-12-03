@@ -10,7 +10,8 @@ using C = juce::Colour;
 
 LookAndFeel::LookAndFeel()
 {
-    setColour(juce::ComboBox::backgroundColourId, C(0xff2a2a2a));
+    setDefaultSansSerifTypeface(uiTypeface());
+    setColour(juce::ComboBox::backgroundColourId, C(Palette::boxFill));
     setColour(juce::ComboBox::textColourId, C(Palette::text));
     setColour(juce::ComboBox::outlineColourId, C(Palette::textDim));
     setColour(juce::ComboBox::arrowColourId, C(Palette::text));
@@ -102,7 +103,7 @@ HeaderBar::HeaderBar(OpenBridgeProcessor& p) : proc_(p)
 void HeaderBar::KeyboardButton::paintButton(juce::Graphics& g, bool over, bool down)
 {
     // piano keys: white keys with gaps, black keys on top
-    const auto c = juce::Colour(0xff9a9a9a).brighter(down ? 0.5f : over ? 0.3f : 0.0f);
+    const auto c = juce::Colour(Palette::textDim).brighter(down ? 0.5f : over ? 0.3f : 0.0f);
     auto r = getLocalBounds().toFloat().withSizeKeepingCentre(36.0f, 22.0f);
     const float kw = r.getWidth() / 5.0f;
     g.setColour(c);
@@ -146,16 +147,21 @@ void HeaderBar::paint(juce::Graphics& g)
     // logo, then "OpenBridge / Digitone II"
     obui::drawLogo(g, juce::Rectangle<float>(4, 3, 31, 31), C(Palette::accent));
     g.setColour(C(Palette::accent));
-    const auto f = uiFont(19.5f, true);
-    g.setFont(f);
     const juce::String brand = "OpenBridge", rest = " / " + juce::String(proc_.desc().name);
-    const int bw = f.getStringWidth(brand);
+    // both parts fit between the logo and the zoom menu
+    const float avail = (float)zoom_.getX() - 44.0f - 10.0f;
+    float size = 19.5f;
+    auto width = [&](float sz) { return uiFont(sz, true).getStringWidthFloat(brand) + uiFont(sz).getStringWidthFloat(rest); };
+    if (width(size) > avail) size *= avail / width(size);
+    const auto f = uiFont(size, true);
+    g.setFont(f);
+    const int bw = (int)std::ceil(f.getStringWidthFloat(brand));
     g.drawText(brand, 44, 0, bw + 2, getHeight(), juce::Justification::centredLeft);
-    g.setFont(uiFont(19.5f));
-    g.drawText(rest, 44 + bw, 0, 220, getHeight(), juce::Justification::centredLeft);
+    g.setFont(uiFont(size));
+    g.drawText(rest, 44 + bw, 0, (int)avail - bw + 4, getHeight(), juce::Justification::centredLeft);
     // routing icon (fork)
     const float fx = (float)getWidth() - 337.0f, fy = 9.0f;
-    g.setColour(C(0xff9a9a9a));
+    g.setColour(C(Palette::textDim));
     g.fillEllipse(fx - 3, fy - 3, 6, 6);
     g.fillEllipse(fx + 9, fy - 1, 6, 6);
     g.fillEllipse(fx - 3, fy + 16, 6, 6);
@@ -372,8 +378,8 @@ void Footer::paint(juce::Graphics& g)
     if (proc_.model().trEnabled() || proc_.model().trState() > 1) status += "  -  " + juce::String(proc_.model().trStatusText());
     g.setColour(C(Palette::textDim));
     g.drawText(status, r, juce::Justification::centredLeft);
-    g.setColour(C(0xfff0f0f0));
-    g.setFont(uiFont(25.0f, true).italicised());
+    g.setColour(C(Palette::text));
+    g.setFont(uiFont(25.0f, true));
     g.drawText("OpenBridge", r.withTrimmedRight(4), juce::Justification::centredRight);
 }
 
@@ -393,9 +399,9 @@ OpenBridgeEditor::OpenBridgeEditor(OpenBridgeProcessor& p)
     content_.addChildComponent(keyboard_);
     keyboard_.setAvailableRange(24, 108); // C1 .. C8, keys sized to fill the editor's width
     keyboard_.setLowestVisibleKey(24);
-    keyboard_.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xffd8d8d8));
-    keyboard_.setColour(juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour(0xff1e1e1e));
-    keyboard_.setColour(juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour(0xff6d6d6d));
+    keyboard_.setColour(juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour(0xffc9cfe0));
+    keyboard_.setColour(juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour(obui::Palette::background));
+    keyboard_.setColour(juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour(obui::Palette::textDim));
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, juce::Colour(obui::Palette::accent).withAlpha(0.3f));
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, juce::Colour(obui::Palette::accent).withAlpha(0.7f));
     keyboard_.setColour(juce::MidiKeyboardComponent::shadowColourId, juce::Colours::transparentBlack);
@@ -461,6 +467,7 @@ void OpenBridgeEditor::openPresetBrowser()
 void OpenBridgeEditor::applyZoom(float z)
 {
     proc_.uiZoom = z;
+    OpenBridgeProcessor::setGlobalZoom(z);
     content_.setTransform(juce::AffineTransform::scale(z * kScale));
     setSize((int)std::lround(kBaseWidth * z * kScale), (int)std::lround(kBaseHeight * z * kScale));
 }

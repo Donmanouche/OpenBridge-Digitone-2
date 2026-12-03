@@ -24,18 +24,18 @@ public:
 
     // Colours of the Preset Browser.
     struct Colours {
-        static constexpr juce::uint32 background = 0xff1e1e1e;
-        static constexpr juce::uint32 tile = 0xff285765;
-        static constexpr juce::uint32 activeRim = 0xffeb9f6a;
-        static constexpr juce::uint32 kitTitle = 0xff285765;
-        static constexpr juce::uint32 driveTitle = 0xff24604e;
-        static constexpr juce::uint32 line = 0xff24604e;
-        static constexpr juce::uint32 text = 0xfff0f0f0;
-        static constexpr juce::uint32 dim = 0xff666666;
-        static constexpr juce::uint32 header = 0xff656565;
-        static constexpr juce::uint32 separator = 0xff464646;
-        static constexpr juce::uint32 selection = 0xff646464;
-        static constexpr juce::uint32 scrollbar = 0xff646464;
+        static constexpr juce::uint32 background = 0xff0a0c15;
+        static constexpr juce::uint32 tile = 0xff1d3d55;
+        static constexpr juce::uint32 activeRim = 0xffe5a46d;
+        static constexpr juce::uint32 kitTitle = 0xff5ec8e6;
+        static constexpr juce::uint32 driveTitle = 0xff6fd8c0;
+        static constexpr juce::uint32 line = 0xff2b5a5a;
+        static constexpr juce::uint32 text = 0xffe2e6f3;
+        static constexpr juce::uint32 dim = 0xff6f7694;
+        static constexpr juce::uint32 header = 0xff8a91ae;
+        static constexpr juce::uint32 separator = 0xff232a42;
+        static constexpr juce::uint32 selection = 0xff1f2a44;
+        static constexpr juce::uint32 scrollbar = 0xff3a4466;
     };
 
     void loadIntoTrack(int track, int bank, int slot);

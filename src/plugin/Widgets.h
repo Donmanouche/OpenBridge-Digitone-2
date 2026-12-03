@@ -9,25 +9,29 @@
 namespace obui {
 
 struct Palette {
-    static constexpr juce::uint32 background = 0xff1e1e1e;
-    static constexpr juce::uint32 header = 0xff2b2b2b;     // top bar, panel title strips, footer
-    static constexpr juce::uint32 panel = 0xff1e1e1e;      // panel body
-    static constexpr juce::uint32 panelHeader = 0xff2b2b2b;
-    static constexpr juce::uint32 panelBorder = 0xff5a5a5a;
-    static constexpr juce::uint32 panelTitle = 0xff6b6b6b;
-    static constexpr juce::uint32 panelInner = 0xff262a29;
-    static constexpr juce::uint32 tab = 0xff1e1e1e;
-    static constexpr juce::uint32 tabActive = 0xff1e1e1e;
-    static constexpr juce::uint32 tabBorder = 0xff3a3a3a;
-    static constexpr juce::uint32 tabBorderActive = 0xff646464;
-    static constexpr juce::uint32 accent = 0xff4fb3c1;     // Digitone II cyan (title)
-    static constexpr juce::uint32 text = 0xffe6e6e6;
-    static constexpr juce::uint32 textDim = 0xff6d6d6d;
-    static constexpr juce::uint32 control = 0xff9ac0b5;
-    static constexpr juce::uint32 outline = 0xff646464;   // combo boxes, buttons
-    static constexpr juce::uint32 ampTint = 0xffcd7b81;
-    static constexpr juce::uint32 filterTint = 0xffe4af8f;
-    static constexpr juce::uint32 meterGreen = 0xff7ccf9a;
+    // "Neon": night-blue ground, soft neon tints, mono type.
+    static constexpr juce::uint32 background = 0xff0a0c15;
+    static constexpr juce::uint32 header = 0xff0e111d;     // top bar, footer
+    static constexpr juce::uint32 panel = 0xff111523;      // panel body
+    static constexpr juce::uint32 panelHeader = 0xff161b2c;
+    static constexpr juce::uint32 panelBorder = 0xff232a42;
+    static constexpr juce::uint32 panelTitle = 0xffa3aac4;
+    static constexpr juce::uint32 panelInner = 0xff162130;
+    static constexpr juce::uint32 tab = 0xff0a0c15;
+    static constexpr juce::uint32 tabActive = 0xff111523;
+    static constexpr juce::uint32 tabBorder = 0xff232a42;
+    static constexpr juce::uint32 tabBorderActive = 0xff5ec8e6;
+    static constexpr juce::uint32 accent = 0xff5ec8e6;     // cyan (title, active tab)
+    static constexpr juce::uint32 text = 0xffe2e6f3;
+    static constexpr juce::uint32 textDim = 0xffa3aac4;
+    static constexpr juce::uint32 control = 0xff5ec8e6;
+    static constexpr juce::uint32 outline = 0xff4a5578;   // combo boxes, buttons
+    static constexpr juce::uint32 ampTint = 0xffe5a46d;
+    static constexpr juce::uint32 filterTint = 0xffd27fcd;
+    static constexpr juce::uint32 meterGreen = 0xff6fd8c0;
+    static constexpr juce::uint32 boxFill = 0xff080a14;   // combo boxes, value fields
+    static constexpr juce::uint32 track = 0xff1e2439;     // empty part of bars, faders, meters
+    static constexpr juce::uint32 mute = 0xffe0707a;      // mixer M / P buttons when on
 };
 
 // Colour set of a section: group box fill, values / graphs, group titles.
@@ -35,21 +39,29 @@ struct Tint {
     juce::uint32 group, accent, title;
 };
 namespace Tints {
-inline constexpr Tint synth{0xff262a29, 0xff9ac0b5, 0xffa3beb7};
-inline constexpr Tint filter{0xff2d2825, 0xffe4af8f, 0xffe4af8f};
-inline constexpr Tint amp{0xff2c2221, 0xffcd7b81, 0xffcd7b81};
-inline constexpr Tint mod{0xff2f2b2f, 0xffe2dbe4, 0xff9a949b};
-inline constexpr Tint fx{0xff282d30, 0xff748ca6, 0xffa9bccf};
-inline constexpr Tint plain{0xff1e1e1e, 0xffe6e6e6, 0xffe6e6e6};
+inline constexpr Tint synth{0xff162130, 0xff5ec8e6, 0xff9edcf0};
+inline constexpr Tint filter{0xff1e1c2f, 0xffd27fcd, 0xffe3a6df};
+inline constexpr Tint amp{0xff201f28, 0xffe5a46d, 0xffefc199};
+inline constexpr Tint mod{0xff18232e, 0xff6fd8c0, 0xff9fe6d6};
+inline constexpr Tint fx{0xff1a1d31, 0xff8b8df0, 0xffb7b8f5};
+inline constexpr Tint plain{0xff111523, 0xffe2e6f3, 0xffe2e6f3};
 } // namespace Tints
 
 juce::Font uiFont(float size, bool bold = false);
+juce::Typeface::Ptr uiTypeface(); // Share Tech Mono (embedded)
+// drawText with the current font, made smaller when the text would run out of its area
+void fitText(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification just);
+
 
 // Base for controls bound to (param, track).
 class ParamControl : public juce::Component, public juce::SettableTooltipClient {
 public:
     ParamControl(OpenBridgeProcessor& p, int param, int track);
     void refresh(); // reads the model; repaints when changed
+    // Width a label may take: the control's width, or less when a neighbouring control on the same
+    // row is closer (labels then never run over the next control).
+    float labelSpan() const;
+    juce::Rectangle<float> labelArea(juce::Rectangle<float> area) const { return area.withSizeKeepingCentre(std::min(area.getWidth(), labelSpan()), area.getHeight()); }
 
     int raw() const { return raw_; }
     int paramIndex() const { return param_; }
@@ -120,7 +132,7 @@ public:
     void mouseDrag(const juce::MouseEvent&) override {}
     Style style = Style::Dot;
     juce::StringArray radioLabels{"Pre Filter", "Post Filter"};
-    juce::uint32 onColour = 0xffdf575e; // Letter style (mixer M / S buttons)
+    juce::uint32 onColour = Palette::mute; // Letter style (mixer M / S buttons)
     int restoreRaw = 0x4000;            // Inf style: value given back when "Inf" is switched off
 };
 
