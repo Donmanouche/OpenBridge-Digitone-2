@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+
+#include <future>
 #include "PluginEditor.h"
 
 #include <chrono>
@@ -90,9 +92,6 @@ OpenBridgeProcessor::OpenBridgeProcessor() : AudioProcessor(makeBuses()), desc_(
     for (int i = 0; i < kMaxPairs; ++i) outRoute_[(size_t)i] = i;
     connectSession();
     model_ = ob::DeviceModel::create(session_);
-    model_->setMidiSender([this](int channel, int cc, int value) {
-        sendMidiToDevice(juce::MidiMessage::controllerEvent(channel, cc, value));
-    });
     logLine("plugin instance created");
 
     // Host parameters: every Sound parameter of the 16 tracks, the mixer levels / mutes, the send FX.
@@ -130,6 +129,7 @@ void OpenBridgeProcessor::midiLoop()
             const juce::ScopedLock l(midiLock_);
             for (int i = 0; i < n1 + n2; ++i) {
                 const auto& e = midiEvents_[(size_t)(i < n1 ? s1 + i : s2 + i - n1)];
+                if (sendControllerOverUsb(e.data, e.size)) continue;
                 if (midiOut_) midiOut_->sendMessageNow(juce::MidiMessage(e.data, e.size));
             }
         }
@@ -138,13 +138,43 @@ void OpenBridgeProcessor::midiLoop()
     }
 }
 
+bool OpenBridgeProcessor::sendControllerOverUsb(const uint8_t* d, int size)
+{
+    // Channel aftertouch, mod wheel (CC 1), pitch bend and breath (CC 2) on channel n
+    // go to track n as a realtime controller message (class 0x32, type 2): a u16 mask of the track,
+    // then for each of the 16 tracks {flags (1 aftertouch, 2 mod wheel, 4 pitch bend, 8 breath),
+    // aftertouch, mod wheel, pitch bend, breath}, u16 big-endian; 7-bit values << 8, pitch bend 14 bits * 2.
+    if (size < 2) return false;
+    const int status = d[0] & 0xf0, track = d[0] & 0x0f;
+    int field = -1, value = 0;
+    if (status == 0xd0) field = 0, value = d[1] << 8;
+    else if (status == 0xb0 && size >= 3 && d[1] == 1) field = 1, value = d[2] << 8;
+    else if (status == 0xe0 && size >= 3) field = 2, value = ((d[2] << 7) | d[1]) * 2;
+    else if (status == 0xb0 && size >= 3 && d[1] == 2) field = 3, value = d[2] << 8;
+    if (field < 0 || !session_ || session_->protocolVersion() < 129) return false;
+    std::vector<uint8_t> pl(2 + 16 * 10, 0);
+    const int mask = 1 << track;
+    pl[0] = (uint8_t)(mask >> 8);
+    pl[1] = (uint8_t)mask;
+    const size_t o = 2 + (size_t)track * 10;
+    const int flag = 1 << field;
+    pl[o] = (uint8_t)(flag >> 8);
+    pl[o + 1] = (uint8_t)flag;
+    pl[o + 2 + (size_t)field * 2] = (uint8_t)(value >> 8);
+    pl[o + 3 + (size_t)field * 2] = (uint8_t)value;
+    std::lock_guard<std::mutex> l(session_->messengerLock());
+    auto* m = session_->messenger();
+    if (!m) return false;
+    m->write(0x32, 2, 0, std::move(pl));
+    return true;
+}
+
 OpenBridgeProcessor::~OpenBridgeProcessor()
 {
     stopTimer();
     midiQuit_ = true;
     if (midiThread_.joinable()) midiThread_.join();
     if (session_) session_->releaseAudioOwner(this);
-    if (model_) model_->setMidiSender(nullptr);
     model_.reset();
 }
 
@@ -223,6 +253,26 @@ std::shared_ptr<ob::PresetLibrary> OpenBridgeProcessor::presetLibrary()
         const auto cache = juce::File::getSpecialLocation(juce::File::userHomeDirectory)
                                .getChildFile(".local/share/OpenBridge/presets-digitone2.tsv");
         library_ = std::make_shared<ob::PresetLibrary>(desc_->name, cache.getFullPathName().toStdString());
+        library_->onStatus = [](const std::string& s) { logLine("+Drive library: " + juce::String(s)); };
+        // banks listed over USB (no MIDI port needed)
+        std::weak_ptr<ob::DeviceSession> weakSession = session_;
+        library_->usbList = [weakSession](int bank, std::vector<uint8_t>& raw) {
+            auto session = weakSession.lock();
+            if (!session) return false;
+            auto done = std::make_shared<std::promise<std::vector<uint8_t>>>();
+            auto result = done->get_future();
+            {
+                std::lock_guard<std::mutex> l(session->messengerLock());
+                auto* m = session->messenger();
+                if (!m) return false;
+                m->read(0x28, (uint16_t)bank, [done](bool ok, const ob::Message& msg) {
+                    done->set_value(ok && msg.header.cls == 0x21 ? msg.payload : std::vector<uint8_t>{});
+                }, 0, 0);
+            }
+            if (result.wait_for(std::chrono::seconds(5)) != std::future_status::ready) return false;
+            raw = result.get();
+            return !raw.empty();
+        };
         library_->start();
         shared = library_;
     }

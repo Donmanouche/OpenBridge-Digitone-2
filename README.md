@@ -32,11 +32,11 @@ Linux implementation of Elektron Overbridge for the **Elektron Digitone II**:
 
 ### .deb package (Ubuntu / Debian)
 
-Download `openbridge-digitone2_0.1.8_amd64.deb` from the
+Download `openbridge-digitone2_0.1.9_amd64.deb` from the
 [Releases](https://github.com/Donmanouche/OpenBridge-Digitone-2/releases) page, then:
 
 ```bash
-sudo apt install ./openbridge-digitone2_0.1.8_amd64.deb
+sudo apt install ./openbridge-digitone2_0.1.9_amd64.deb
 ```
 
 It installs:
@@ -48,7 +48,7 @@ Unplug and replug the Digitone after installing.
 
 ### Archive
 
-`openbridge-digitone2-0.1.8-linux-x86_64.tar.gz` holds the same files.
+`openbridge-digitone2-0.1.9-linux-x86_64.tar.gz` holds the same files.
 
 1. Copy `OpenBridge Digitone II.vst3` to `~/.vst3/`.
 2. Install the udev rule:

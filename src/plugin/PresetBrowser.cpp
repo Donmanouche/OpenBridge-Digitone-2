@@ -386,12 +386,8 @@ void PresetBrowserPage::setActiveTrack(int track)
 void PresetBrowserPage::loadIntoTrack(int track, int bank, int slot)
 {
     setActiveTrack(track);
-    // The device ignores the storage operations (class 0x43): read the preset over SysEx and
-    // write it into the track.
-    std::weak_ptr<ob::DeviceModel> model = proc_.modelPtr();
-    library_->readPreset(bank, slot, [model, track](bool ok, std::vector<uint8_t> container) {
-        if (auto m = model.lock(); m && ok) m->applySound(track, std::move(container));
-    });
+    // The storage operation over USB (no MIDI port needed).
+    proc_.model().loadDrivePreset(track, ob::PresetLibrary::deviceSlot(bank, slot));
 }
 
 void PresetBrowserPage::saveTrackTo(int, int, int)

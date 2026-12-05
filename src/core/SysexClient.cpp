@@ -3,6 +3,7 @@
 #include <alsa/asoundlib.h>
 
 #include <chrono>
+#include <cctype>
 #include <cstring>
 #include <poll.h>
 
@@ -79,18 +80,42 @@ bool SysexClient::open(const std::string& deviceName, std::string& error)
     snd_seq_client_info_alloca(&ci);
     snd_seq_port_info_alloca(&pi);
     snd_seq_client_info_set_client(ci, -1);
-    int dc = -1, dp = -1;
-    while (dc < 0 && snd_seq_query_next_client(seq, ci) >= 0) {
-        if (!std::strstr(snd_seq_client_info_get_name(ci), deviceName.c_str())) continue;
-        snd_seq_port_info_set_client(pi, snd_seq_client_info_get_client(ci));
+    // The device's client: name contains the device name (any case). Its first port is not always the
+    // MIDI 1.0 port: with ALSA's MIDI 2.0 support (recent kernels) a USB device shows a "MIDI 2.0" port
+    // first, then "Group" ports. Every port that can be subscribed both ways is tried until one
+    // accepts the two connections.
+    auto lower = [](std::string t) {
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        return t;
+    };
+    const std::string want = lower(deviceName);
+    std::string seen;
+    bool connected = false;
+    while (!connected && me >= 0 && snd_seq_query_next_client(seq, ci) >= 0) {
+        const std::string name = snd_seq_client_info_get_name(ci);
+        if (lower(name).find(want) == std::string::npos) continue;
+        const int client = snd_seq_client_info_get_client(ci);
+        snd_seq_port_info_set_client(pi, client);
         snd_seq_port_info_set_port(pi, -1);
-        if (snd_seq_query_next_port(seq, pi) >= 0) {
-            dc = snd_seq_port_info_get_client(pi);
-            dp = snd_seq_port_info_get_port(pi);
+        while (!connected && snd_seq_query_next_port(seq, pi) >= 0) {
+            const unsigned caps = snd_seq_port_info_get_capability(pi);
+            const int port = snd_seq_port_info_get_port(pi);
+            seen += (seen.empty() ? "" : ", ") + name + ":" + std::to_string(port) + " " + snd_seq_port_info_get_name(pi);
+            const unsigned need = SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_READ | SND_SEQ_PORT_CAP_SUBS_WRITE;
+            if ((caps & need) != need) continue;
+#ifdef SND_SEQ_PORT_CAP_INACTIVE
+            if (caps & SND_SEQ_PORT_CAP_INACTIVE) continue;
+#endif
+            if (snd_seq_connect_to(seq, me, client, port) < 0) continue;
+            if (snd_seq_connect_from(seq, me, client, port) < 0) {
+                snd_seq_disconnect_to(seq, me, client, port);
+                continue;
+            }
+            connected = true;
         }
     }
-    if (me < 0 || dc < 0 || snd_seq_connect_to(seq, me, dc, dp) < 0 || snd_seq_connect_from(seq, me, dc, dp) < 0) {
-        error = "MIDI port of " + deviceName + " not found";
+    if (!connected) {
+        error = "MIDI port of " + deviceName + " not found" + (seen.empty() ? std::string(" (no ALSA client)") : " (ports: " + seen + ")");
         snd_seq_close(seq);
         return false;
     }

@@ -59,9 +59,18 @@ public:
 
 private:
     void run();
+    bool listOverUsb();
     void loadCache();
     void saveCache();
     void setStatus(std::string s);
+public:
+    // Receives each new status line (errors included), e.g. to write them to the plugin's log.
+    std::function<void(const std::string&)> onStatus;
+    // Bank listing over USB (read type 0x28, arg = bank): when set, the banks, names, tags and
+    // write protection come from it and the MIDI port is only used to read preset files.
+    // Set before start(); returns false when the device does not answer.
+    std::function<bool(int bank, std::vector<uint8_t>& raw)> usbList;
+private:
 
     const std::string deviceName_, cacheFile_;
     std::thread thread_;

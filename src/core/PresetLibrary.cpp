@@ -1,5 +1,7 @@
 #include "PresetLibrary.h"
 
+#include <cstring>
+
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -67,10 +69,13 @@ std::string PresetLibrary::status() const
 
 void PresetLibrary::setStatus(std::string s)
 {
-    std::lock_guard<std::mutex> g(lock_);
-    if (s == status_) return;
-    status_ = std::move(s);
-    ++generation_;
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        if (s == status_) return;
+        status_ = s;
+        ++generation_;
+    }
+    if (onStatus && !s.empty()) onStatus(s);
 }
 
 void PresetLibrary::readPreset(int bank, int slot, ReadCallback cb)
@@ -118,6 +123,40 @@ void PresetLibrary::saveCache()
     std::filesystem::rename(tmp, cacheFile_, ec);
 }
 
+bool PresetLibrary::listOverUsb()
+{
+    // One bank listing per bank (type 0x28): 256 entries of 24 bytes {machine (0xFF: empty slot),
+    // write protected, u16 bank << 8 | slot - 1, u32 tags, name[16]}.
+    for (int b = 0; b < kBanks && !quit_; ++b) {
+        std::vector<uint8_t> raw;
+        if (!usbList(b, raw) || raw.size() != (size_t)kSlots * 24) return false;
+        std::vector<Preset> list;
+        for (int i = 0; i < kSlots; ++i) {
+            const uint8_t* e = raw.data() + i * 24;
+            if (e[0] == 0xff) continue;
+            Preset p;
+            p.bank = b;
+            p.slot = i + 1;
+            for (int k = 8; k < 24 && e[k] != 0; ++k) { // the device's names are Latin-1
+                if (e[k] < 0x80) p.name += (char)e[k];
+                else {
+                    p.name += (char)(0xc0 | (e[k] >> 6));
+                    p.name += (char)(0x80 | (e[k] & 0x3f));
+                }
+            }
+            p.tags = (uint32_t)e[4] << 24 | (uint32_t)e[5] << 16 | (uint32_t)e[6] << 8 | e[7];
+            p.tagsKnown = true;
+            p.writeProtected = e[1] != 0;
+            list.push_back(std::move(p));
+        }
+        std::lock_guard<std::mutex> g(lock_);
+        banks_[(size_t)b] = std::move(list);
+        listed_[(size_t)b] = true;
+        ++generation_;
+    }
+    return !quit_;
+}
+
 void PresetLibrary::run()
 {
     SysexClient client;
@@ -125,18 +164,35 @@ void PresetLibrary::run()
         std::unique_lock<std::mutex> g(lock_);
         wake_.wait_for(g, std::chrono::milliseconds(ms), [this] { return quit_.load() || refresh_.load() || !jobs_.empty(); });
     };
+    // SysEx (the device's MIDI port) is only needed to read preset files, and to list the banks
+    // when no USB listing is given.
+    auto openSysex = [&]() {
+        if (client.isOpen()) return true;
+        std::string err;
+        if (client.open(deviceName_, err)) return true;
+        setStatus(err);
+        return false;
+    };
     while (!quit_) {
-        if (!client.isOpen()) {
-            std::string err;
-            if (!client.open(deviceName_, err)) {
-                setStatus(err);
+        if (refresh_.load() && usbList) {
+            setStatus("Reading the +Drive preset library...");
+            if (!listOverUsb()) {
+                setStatus("The +Drive library could not be read (device busy or disconnected)");
+                sleepFor(2000);
+                continue;
+            }
+            refresh_ = false;
+            setStatus("");
+        }
+        if (!usbList && !client.isOpen()) {
+            if (!openSysex()) {
                 sleepFor(2000);
                 continue;
             }
             refresh_ = true;
         }
 
-        if (refresh_.exchange(false)) {
+        if (!usbList && refresh_.exchange(false)) {
             setStatus("Reading the +Drive preset library...");
             bool failed = false;
             for (int b = 0; b < kBanks && !quit_; ++b) {
@@ -180,7 +236,7 @@ void PresetLibrary::run()
             setStatus("");
         }
 
-        // Requested preset reads first.
+        // Requested preset reads first (SysEx).
         ReadJob job{-1, 0, nullptr};
         {
             std::lock_guard<std::mutex> g(lock_);
@@ -190,16 +246,21 @@ void PresetLibrary::run()
             }
         }
         if (job.cb) {
+            if (!openSysex()) {
+                job.cb(false, {});
+                continue;
+            }
             std::vector<uint8_t> file;
             const std::string path = std::string("/soundbanks/") + (char)('A' + job.bank) + "/" + std::to_string(job.slot);
             PresetInfo info;
             const bool ok = client.readFile(path, file) && parsePresetFile(file, info);
             if (ok) file.erase(file.begin(), file.begin() + 36);
+            else client.close(); // reopen next time: the device may have gone away
             job.cb(ok, ok ? std::move(file) : std::vector<uint8_t>{});
             continue;
         }
 
-        // Read the tags of one preset whose tags are unknown, the shown bank first.
+        // Read the tags of one preset whose tags are unknown, the shown bank first (SysEx listing only).
         int bank = -1, slot = 0;
         std::string name;
         uint32_t size = 0;
@@ -218,9 +279,9 @@ void PresetLibrary::run()
                     }
             }
         }
-        if (bank < 0) {
+        if (bank < 0 || !openSysex()) {
             saveCache();
-            sleepFor(60000);
+            sleepFor(bank < 0 ? 60000 : 2000);
             continue;
         }
         std::vector<uint8_t> file;

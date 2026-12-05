@@ -83,6 +83,8 @@ public:
     DeviceParameter* parameterFor(int param, int track);
     // Sends a MIDI message to the device (virtual keyboard).
     void sendMidiToDevice(const juce::MidiMessage& m);
+    // Aftertouch, mod wheel, pitch bend and breath go over USB (class 0x32).
+    bool sendControllerOverUsb(const uint8_t* data, int size);
     bool midiOutputOpen() const { return midiOut_ != nullptr; }
     // Test helper: enables every bus (hosts do this through the bus layout API).
     void enableAllBuses()

@@ -489,6 +489,31 @@ void DeviceModel::changeSetupBytes(int track, std::vector<std::pair<int, int>> b
     }, (uint32_t)track, 0);
 }
 
+void DeviceModel::applySetupFromContainer(int track, const std::vector<uint8_t>& c)
+{
+    if (c.size() < 0x140) return;
+    std::vector<std::pair<int, int>> bytes;
+    for (int k = 1; k < 8; ++k) bytes.push_back({22 + k, c[(size_t)(0xf4 + k)]});
+    for (int k = 0; k < 68; ++k) bytes.push_back({53 + k, c[(size_t)(0xfc + k)]});
+    changeSetupBytes(track, std::move(bytes));
+}
+
+void DeviceModel::loadDrivePreset(int track, uint32_t deviceSlot)
+{
+    // storage operation "load +Drive slot -> track", class 0x43, type 0x27,
+    // payload {slot, track} as big-endian u32 (verified on OS 1.11: the track takes the preset)
+    if (!session_ || track < 0 || track >= kTracks) return;
+    {
+        std::lock_guard<std::mutex> l(session_->messengerLock());
+        auto* m = session_->messenger();
+        if (!m) return;
+        const uint32_t t = (uint32_t)track;
+        m->write(0x43, 0x27, 0, {(uint8_t)(deviceSlot >> 24), (uint8_t)(deviceSlot >> 16), (uint8_t)(deviceSlot >> 8), (uint8_t)deviceSlot,
+                                 (uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t});
+    }
+    reloadAtMs_[(size_t)track] = nowMs() + 600;
+}
+
 void DeviceModel::reload() { pendingReload_ |= 0xffffu; }
 
 int DeviceModel::lfoDestinationIndex(int lfo, int slot) { return lfoDestinationValue(lfo, slot); }
@@ -704,7 +729,9 @@ void DeviceModel::applyJob(int track, std::vector<uint8_t> c)
         if (activeFor(params[i], mach, filt) && fits(params[i]))
             if (const int raw = containerValue(params[i], c); raw >= 0) all.push_back({(int)i, raw});
     send(all);
-    reloadAtMs_[(size_t)track] = nowMs() + 800;
+    sleep(300);
+    applySetupFromContainer(track, c); // setup fields no parameter covers (velocity mode, ...)
+    reloadAtMs_[(size_t)track] = nowMs() + 1200;
 }
 
 void DeviceModel::loadTrack(Messenger* m, int track)
@@ -1174,20 +1201,11 @@ bool DeviceModel::sendLocked(int param, int track, int raw)
         break;
     }
     case ParamObject::Kit:
-        if (session_->protocolVersion() >= 129) {
-            // Kit parameters as object 0x0F, the 16 pattern mutes as
-            // 0x2D; arg 0, a = track. Verified on OS 1.12 (track level, pattern mutes read back);
-            // OS 1.10D ignores these objects.
+        {
+            // Kit parameters as object 0x0F, the 16 pattern mutes as 0x2D; arg 0, a = track
+            // (OS 1.11 and later; verified on OS 1.12: track level, pattern mutes read back).
             const uint8_t obj = isPatternMute(p) ? kObjKitPerTrack : kObjKit;
             m->setParam(obj, 0, (uint16_t)track, (uint16_t)p.pid, (uint16_t)raw);
-            break;
-        }
-        {
-            // Older OS (protocol 127, OS 1.10D): the parameters' MIDI CCs on the track's channel
-            // (CC 95 track level, 110 pattern mute).
-            std::lock_guard<std::mutex> l(midiSenderLock_);
-            if (midiSender_ && p.cc >= 0)
-                midiSender_(track + 1, p.cc, p.max <= 256 ? (raw > p.min ? 127 : 0) : std::min(127, raw >> 8));
         }
         break;
     }
@@ -1200,18 +1218,14 @@ void DeviceModel::sendTrackMutesLocked(Messenger* m)
     const auto* soloDef = findParam("Settings_TrackSolo");
     if (!muteDef || !soloDef) return;
     const int mute = (int)(muteDef - digitone2Params().data()), solo = (int)(soloDef - digitone2Params().data());
-    const bool usb = session_->protocolVersion() >= 129;
-    if (!usb && !midiSender_) return;
     bool anySolo = false;
     for (int t = 0; t < kTracks; ++t) anySolo = anySolo || get(solo, t) > 0;
     for (int t = 0; t < kTracks; ++t) {
         const int muted = get(mute, t) > 0 || (anySolo && get(solo, t) == 0) ? 1 : 0;
         if (sentMute_[(size_t)t] == muted) continue;
         sentMute_[(size_t)t] = muted;
-        // OS 1.12: mute message (object 0x1B, a = track, pid of Mute); it sets the
-        // same project-settings mute bit as CC 94. OS 1.10D: CC 94 on the track's channel.
-        if (usb) m->setParam(kObjSettings, 0, (uint16_t)t, (uint16_t)muteDef->pid, (uint16_t)(muted ? muteDef->max : muteDef->min));
-        else midiSender_(t + 1, muteDef->cc, muted ? 127 : 0);
+        // mute message (object 0x1B, a = track, pid of Mute): the project-settings mute bit
+        m->setParam(kObjSettings, 0, (uint16_t)t, (uint16_t)muteDef->pid, (uint16_t)(muted ? muteDef->max : muteDef->min));
     }
 }
 

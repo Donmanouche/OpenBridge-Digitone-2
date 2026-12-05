@@ -22,14 +22,6 @@ class DeviceModel : public std::enable_shared_from_this<DeviceModel> {
 public:
     static constexpr int kTracks = 16;
 
-    // Sends a MIDI control change to the device's USB MIDI port (channel 1..16). Kit and settings
-    // parameters (track level, mutes, solo) go this way: the device ignores them as USB automation.
-    void setMidiSender(std::function<void(int channel, int cc, int value)> fn)
-    {
-        std::lock_guard<std::mutex> l(midiSenderLock_);
-        midiSender_ = std::move(fn);
-    }
-
     struct Change {
         int param; // index in digitone2Params()
         int track;
@@ -129,6 +121,12 @@ public:
     // 0x10 type 6), then, once the device has switched machines, every parameter of the sound.
     // (The device ignores the storage operations class 0x43 / 0x44.)
     void applySound(int track, std::vector<uint8_t> container);
+    // The setup fields a sound container holds (container 0xF5..0xFB = setup 23..29: filter machine,
+    // velocity mode ...; container 0xFC..0x13F = setup 53..120), written back with a setup write.
+    // The machine byte (22) is left out: rewriting it resets the machine's parameters.
+    void applySetupFromContainer(int track, const std::vector<uint8_t>& container);
+    // Loads a +Drive preset (device slot = bank * 256 + slot - 1) into a track over USB.
+    void loadDrivePreset(int track, uint32_t deviceSlot);
 
     // Sound setup fields (read / write type 6, 125 bytes). -1000 when not read yet.
     enum SetupField {
@@ -196,7 +194,6 @@ private:
     void deviceSet(int param, int track, int raw);
     bool sendLocked(int param, int track, int raw);
     std::mutex midiSenderLock_;
-    std::function<void(int, int, int)> midiSender_;
     std::array<int, 16> sentMute_{}; // last mute sent per track (tracks start unmuted)
     void releaseSoloLocked(Messenger* m);
     void sendTrackMutesLocked(Messenger* m); // mute + solo -> the device's track mutes
